@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Muggs Mini-RAG</title>
+
+        <style>
+            :root {
+                --bg1: #0e2a1b;
+                --bg2: #163d27;
+                --accent: #d4af37;
+                --text: #f5eedb;
+                --muted: #cfd8d1;
+            }
+
+            body {
+                font-family: "Cormorant Garamond", serif;
+                background: radial-gradient(
+                    circle at top,
+                    var(--bg1),
+                    var(--bg2)
+                );
+                color: var(--text);
+                margin: 0;
+                min-height: 100vh;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: flex-start;
+                padding: 2rem;
+            }
+
+            h1 {
+                font-family: "Cinzel Decorative", serif;
+                color: var(--accent);
+                text-shadow: 0 0 8px rgba(212, 175, 55, 0.6);
+                letter-spacing: 1px;
+                margin-bottom: 0.5rem;
+            }
+
+            h2 {
+                margin-top: 0;
+                color: var(--muted);
+                font-weight: 400;
+            }
+
+            #container {
+                background: rgba(255, 255, 255, 0.05);
+                border: 1px solid rgba(212, 175, 55, 0.2);
+                border-radius: 1rem;
+                box-shadow: 0 0 20px rgba(0, 0, 0, 0.3);
+                width: 90%;
+                max-width: 720px;
+                padding: 2rem;
+                backdrop-filter: blur(6px);
+                text-align: center;
+            }
+
+            textarea {
+                width: 100%;
+                height: 120px;
+                border-radius: 8px;
+                border: 1px solid rgba(212, 175, 55, 0.3);
+                background: rgba(0, 0, 0, 0.3);
+                color: var(--text);
+                font-family: "Cormorant Garamond", serif;
+                font-size: 1.1rem;
+                padding: 1rem;
+                resize: vertical;
+            }
+
+            button {
+                margin-top: 1rem;
+                padding: 0.6rem 1.2rem;
+                background: var(--accent);
+                color: #0e2a1b;
+                border: none;
+                border-radius: 6px;
+                font-family: "Cinzel Decorative", serif;
+                font-weight: bold;
+                cursor: pointer;
+                transition: all 0.3s ease;
+            }
+            button:hover {
+                background: #f1cf60;
+                transform: scale(1.05);
+            }
+
+            select {
+                margin-top: 0.5rem;
+                padding: 0.4rem;
+                border-radius: 6px;
+                border: 1px solid rgba(212, 175, 55, 0.3);
+                background: rgba(0, 0, 0, 0.3);
+                color: var(--text);
+                font-family: "Cormorant Garamond", serif;
+            }
+
+            #output {
+                margin-top: 1.5rem;
+                padding: 1rem;
+                border-left: 3px solid var(--accent);
+                background: rgba(255, 255, 255, 0.06);
+                border-radius: 6px;
+                white-space: pre-wrap;
+                line-height: 1.5;
+                color: var(--muted);
+                animation: fadeIn 0.6s ease forwards;
+                min-height: 4rem;
+                text-align: left;
+            }
+
+            #status {
+                margin-top: 1rem;
+                color: var(--accent);
+                font-style: italic;
+            }
+
+            @keyframes fadeIn {
+                from {
+                    opacity: 0;
+                    transform: translateY(10px);
+                }
+                to {
+                    opacity: 1;
+                    transform: translateY(0);
+                }
+            }
+        </style>
+    </head>
+
+    <body>
+        <h1>Mr. Muggs' Mini-RAG</h1>
+        <h2>Interview Your Sources</h2>
+
+        <div id="container">
+            <p>
+                <em
+                    >Upload a source (pdf), let it process, load it, and ask
+                    your question. The AI helps you prepare for reading.</em
+                >
+            </p>
+
+            <input type="file" id="pdfInput" accept=".pdf" /><br /><br />
+
+            <label for="chapterSelect">📚 Load Processed Chapter:</label><br />
+            <select id="chapterSelect">
+                <option value="">-- Select a JSON file --</option>
+            </select>
+            <button onclick="loadChapterList()">🔄 Refresh List</button>
+            <hr />
+
+            <textarea
+                id="query"
+                placeholder="e.g., Why do we use 'descriptive phenomenology'?"
+            ></textarea
+            ><br />
+            <button onclick="ask()">Ask the Chapter</button>
+            <button onclick="refreshFields()">Refresh</button>
+            <button onclick="startOver()">Start Over</button>
+
+            <div id="status"></div>
+            <div id="output"></div>
+        </div>
+
+        <script>
+            let currentPdf = null;
+            let chunks = [];
+
+            // ---------------- Upload PDF ----------------
+            document
+                .getElementById("pdfInput")
+                .addEventListener("change", async (e) => {
+                    const file = e.target.files[0];
+                    if (!file) return;
+                    currentPdf = file.name;
+                    document.getElementById("status").textContent =
+                        "📘 Uploading and processing...";
+                    const formData = new FormData();
+                    formData.append("file", file);
+
+                    try {
+                        await fetch("http://127.0.0.1:8000/upload", {
+                            method: "POST",
+                            body: formData,
+                        });
+                        document.getElementById("status").textContent =
+                            "✅ Uploaded! Watcher will process it shortly.";
+                    } catch {
+                        document.getElementById("status").textContent =
+                            "⚠️ Upload failed — check backend.";
+                    }
+                });
+
+            // ---------------- Load JSON list ----------------
+            async function loadChapterList() {
+                document.getElementById("status").textContent =
+                    "🔍 Checking for processed chapters...";
+                try {
+                    const res = await fetch("http://127.0.0.1:8000/list");
+                    const data = await res.json();
+                    const select = document.getElementById("chapterSelect");
+                    select.innerHTML =
+                        '<option value="">-- Select a JSON file --</option>';
+                    data.forEach((f) => {
+                        const opt = document.createElement("option");
+                        opt.value = f;
+                        opt.textContent = f;
+                        select.appendChild(opt);
+                    });
+                    document.getElementById("status").textContent =
+                        `✅ Found ${data.length} processed chapter(s).`;
+                } catch {
+                    document.getElementById("status").textContent =
+                        "⚠️ Could not retrieve chapter list. Run backend.";
+                }
+            }
+
+            // ---------------- Load selected chapter ----------------
+            document
+                .getElementById("chapterSelect")
+                .addEventListener("change", async (e) => {
+                    const fileName = e.target.value;
+                    if (!fileName) return;
+                    document.getElementById("status").textContent =
+                        `📖 Loading ${fileName}...`;
+                    try {
+                        const res = await fetch(
+                            `http://127.0.0.1:8000/corpus/${fileName}`,
+                        );
+                        chunks = await res.json();
+                        document.getElementById("status").textContent =
+                            `✅ Loaded ${chunks.length} chunks.`;
+                    } catch {
+                        document.getElementById("status").textContent =
+                            "⚠️ Could not load JSON.";
+                    }
+                });
+
+            // ---------------- Ask the Chapter (LM Studio) ----------------
+            async function ask() {
+                const q = document.getElementById("query").value.trim();
+                const output = document.getElementById("output");
+                if (!q) return;
+                output.textContent = "";
+                document.getElementById("status").textContent =
+                    "💭 Thinking...";
+
+                const context = getContext(q);
+                const payload = {
+                    model: "hermes-2-pro-mistral-7b",
+                    messages: [
+                        {
+                            role: "system",
+                            content:
+                                "You are a helpful sociology tutor. Use the student's local source context to guide comprehension and preview key ideas. Avoid giving answers. Intead, Create for the student a basic study guide outline of questions to guide them through the reading.",
+                        },
+                        {
+                            role: "user",
+                            content: `Context:\n${context}\n\nQuestion:\n${q}`,
+                        },
+                    ],
+                    temperature: 0.6,
+                    max_tokens: 400,
+                };
+
+                try {
+                    const res = await fetch(
+                        "http://127.0.0.1:1234/v1/chat/completions",
+                        {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify(payload),
+                        },
+                    );
+                    const data = await res.json();
+                    output.textContent =
+                        data.choices?.[0]?.message?.content || "No answer.";
+                    document.getElementById("status").textContent =
+                        "✅ Response complete.";
+                } catch (err) {
+                    output.textContent = "❌ " + err.message;
+                    document.getElementById("status").textContent =
+                        "⚠️ Check LM Studio server.";
+                }
+            }
+
+            // ---------------- Context extraction ----------------
+            function getContext(q) {
+                if (!chunks.length) return "No context loaded.";
+                const qwords = q.toLowerCase().split(" ");
+                return chunks
+                    .filter((c) =>
+                        qwords.some((w) => c.text.toLowerCase().includes(w)),
+                    )
+                    .slice(0, 3)
+                    .map((c) => `📄 Page ${c.page}\n${c.text}`)
+                    .join("\n---\n");
+            }
+
+            // ---------------- Refresh ----------------
+            function refreshFields() {
+                document.getElementById("query").value = "";
+                document.getElementById("output").textContent = "";
+                document.getElementById("status").textContent = "🔄 Cleared.";
+            }
+
+            // ---------------- Start Over ----------------
+            async function startOver() {
+                document.getElementById("status").textContent =
+                    "🗑 Clearing all files...";
+                try {
+                    await fetch("http://127.0.0.1:8000/reset", {
+                        method: "POST",
+                    });
+                    document.getElementById("status").textContent =
+                        "✅ All cleared. Ready to start fresh.";
+                    refreshFields();
+                    loadChapterList();
+                } catch {
+                    document.getElementById("status").textContent =
+                        "⚠️ Simulated reset — delete manually if needed.";
+                }
+            }
+
+            // ---------------- Init ----------------
+            loadChapterList();
+        </script>
+    </body>
+</html>

@@ -1,0 +1,8 @@
+[
+  {
+    "label": "Run mini-RAG server",
+    "command": "python",
+    "args": ["server.py"],
+    "cwd": "${workspaceFolder}"
+  }
+]
